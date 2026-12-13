@@ -1,0 +1,8 @@
+# vendored vendor-image input
+vendor-image/*
+!vendor-image/README.md
+
+# build state (local runs)
+.work/
+*.img
+*.img.xz

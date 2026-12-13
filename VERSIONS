@@ -1,0 +1,66 @@
+# opi4pro-cleanos — pinned source versions and checksums (sourced by scripts/common.sh)
+#
+# Everything the image is built from is pinned here. Bump pins deliberately:
+# the scripts verify checksums where the upstream project pinned them.
+
+# ---- edk2-a733: the EDK2/TianoCore UEFI firmware port for Allwinner A733 ----
+EDK2_A733_REPO="https://github.com/by-ai-for-ai/edk2-a733.git"
+EDK2_A733_COMMIT="67500dca320433bc375463dec4db1f7747aeb569"
+# edk2-a733 is an overlay over upstream EDK2, pinned to this commit (per its
+# README; the bundled patches apply cleanly only against it):
+EDK2_UPSTREAM_REPO="https://github.com/tianocore/edk2.git"
+EDK2_UPSTREAM_COMMIT="b03a21a63e"
+
+# ---- linux-a733: mainline Linux 6.18 for the A733 (device trees, patches, build script) ----
+LINUX_A733_REPO="https://github.com/by-ai-for-ai/linux-a733.git"
+LINUX_A733_COMMIT="c5a63f5c007a6513c22c66424f1c6d94215bc735"
+
+# alexcaoys/allwinner-bsp and radxa-pkg/aic8800 are fetched and pinned by
+# linux-a733's own build.sh (verified by its SHA checks); pins here for reference:
+ALLWINNER_BSP_COMMIT="656a550c826787e7e72fae58ca793df9e0988ac8"
+AIC8800_COMMIT="5562c254b0231be34588dc608ec28c4f1d613285"
+
+# ---- kernel ----
+KERNEL_VERSION="6.18.65"
+KERNEL_LOCALVERSION="-a733"
+KERNEL_RELEASE="6.18.65-a733"
+KERNEL_TARBALL_SHA="c92606f956f09dc50b5a0e2af9e86763fce27ada1647de97f8d1ac8cfc95801d"  # linux-6.18.65.tar.xz (pinned by linux-a733/kernel.sha256)
+
+# ---- Mesa (built inside the arm64 rootfs from linux-a733/mesa/build-mesa.sh) ----
+MESA_VERSION="26.3.1"
+MESA_TARBALL_SHA="4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961"  # mesa-26.3.1.tar.xz from archive.mesa3d.org
+
+# ---- PowerVR BXM-4-64 GPU firmware (redistributable, from linux-firmware) ----
+GPU_FW_NAME="rogue_36.56.104.183_v1.fw"
+GPU_FW_SHA="1db1c399c17401d1f79d46c880db81c724d748c784d4639433b076aba2f9c0d2"      # pinned by edk2-a733 build-ubuntu-image.sh
+
+# ---- AIC8800D80 WiFi/BT firmware (not redistributable: fetched on first boot from
+#      Orange Pi's public firmware repository, pinned by edk2-a733 a733-wifi-firmware) ----
+WIFI_FW_COMMIT="dc163b0ed2e0272d9ee31977a0e0a04884f0ae61"
+WIFI_FW_BASE="https://github.com/orangepi-xunlong/firmware/raw/${WIFI_FW_COMMIT}/aic8800d80"
+HCIATTACH_URL="https://github.com/orangepi-xunlong/orangepi-build/raw/7f24222b928eab94780f2af03289ce527e07241e/external/packages/blobs/bt/hciattach/hciattach_opi_arm64"
+HCIATTACH_SHA="5f0c2f7a57b75156b09185cdb0f0ee17864593af2af863cf273115c615ca8f5b"
+
+# ---- rootfs ----
+UBUNTU_SUITE="resolute"                # Ubuntu 26.04 LTS "Resolute Raccoon"
+UBUNTU_MIRROR="http://ports.ubuntu.com/ubuntu-ports"
+
+# ---- SD card image geometry ----
+IMAGE_NAME="opi4pro-clean.img"
+DISK_ID="a733b001"                     # MBR label-id; GRUB root=PARTUUID=${DISK_ID}-02 (randomized on first boot)
+ROOT_UUID="2b0f4a73-4f2d-9c1a-0e6d6b2d0002"
+ESP_ID="A733B001"                      # FAT32 volume serial (randomized on first boot)
+ESP_LABEL="OPI4PRO-EFI"
+ESP_START_SECTOR="65536"               # first partition at 32 MiB: sectors 1-65535 stay reserved for the boot chain
+ESP_MB="512"
+DEFAULT_PACKAGE_SECTOR="32800"         # where the Orange Pi A733 boot0 family loads the boot package from (Zero 3W / Zero 4 images)
+
+# ---- boot0 integrity table (sha256 of the SD boot0 blob, from edk2-a733 release/v0.6.6/install.sh) ----
+BOOT0_SHA_1_0_6="977e6a764720491225e3f65402e9b2fab9a0c357fac7b0cb81bee20d6258d03f"   # Orange Pi 1.0.6 (Linux 5.15) — tested on hardware
+BOOT0_SHA_1_1_0="7f0babc242c1e4614c7243bd2c45a980e4385727ffbb544a7c8f2d324cf8dc07"   # Orange Pi 1.1.0 (Linux 6.6)  — known, untested on hardware
+
+# ---- build knobs (each can be overridden by an exported environment variable,
+#      e.g. the GitHub Actions workflow inputs) ----
+FLAVOR="${FLAVOR:-server}"                    # server | xfce
+WIFI_FW_PREINSTALL="${WIFI_FW_PREINSTALL:-0}" # 1 = bake AIC8800 firmware into your private image at build time
+MESA_JOBS="${MESA_JOBS:-4}"

@@ -1,0 +1,123 @@
+name: Build opi4pro-clean.img
+
+# Cloud build for the Orange Pi 4 Pro (Allwinner A733, PowerVR BXM-4-64):
+# mainline 6.18 kernel + EDK2 UEFI + clean Ubuntu 26.04 arm64 rootfs with
+# Mesa PowerVR Vulkan/Zink — everything compiled on github runners, one
+# flashable SD card image as the artifact.
+#
+# The only input that cannot be compiled is the trio of proprietary Allwinner
+# boot blobs (boot0, BL31, SCP): they are extracted at build time from an
+# official Orange Pi image. Give the build one of:
+#   * a file in vendor-image/ of this repo (gitignored) — commit it, or upload
+#     it as a release asset and set VENDOR_IMAGE_URL below, or
+#   * the repository variable VENDOR_IMAGE_URL (Settings → Secrets and
+#     variables → Actions → Variables), or
+#   * the vendor_image_url input when running the workflow by hand.
+# Get the image from http://www.orangepi.org → Orange Pi 4 Pro → Downloads
+# (Ubuntu or Debian, 1.0.6 / 1.1.0; the .7z contents are what you need).
+
+on:
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: "rootfs flavor"
+        type: choice
+        default: server
+        options: [server, xfce]
+      vendor_image_url:
+        description: "direct URL of the Orange Pi 4 Pro vendor image (.img/.7z/.img.xz)"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+
+permissions:
+  contents: read
+
+env:
+  # knobs (pins live in VERSIONS at the repo root, sourced by the scripts;
+  # an exported value always wins over the VERSIONS default)
+  FLAVOR: server
+  WIFI_FW_PREINSTALL: "0"
+  MESA_JOBS: "4"
+  KERNEL_TARBALL_CACHE: /home/runner/.cache/opi4pro
+
+concurrency:
+  group: opi4pro-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: kernel + UEFI + rootfs -> sdcard image
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cross-compilers and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
+            python3-dev python3-setuptools \
+            flex bison bc libssl-dev libelf-dev uuid-dev acpica-tools nasm \
+            u-boot-tools e2fsprogs mtools dosfstools parted debootstrap \
+            qemu-user-static binfmt-support p7zip-full xz-utils rsync git curl wget ca-certificates
+
+      - name: Register qemu-aarch64 binfmt handler (persistent, F flag)
+        run: |
+          docker run --rm --privileged multiarch/qemu-user-static --reset -p yes --persistent yes
+          grep '^flags:.*F' /proc/sys/fs/binfmt_misc/qemu-aarch64
+
+      - name: Restore kernel.org tarball cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.cache/opi4pro
+          key: linux-6.18.65-tarball   # sha256 of the tarball is verified again at build time by linux-a733's build.sh
+
+      - name: Apply workflow inputs and repository variables
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          echo "FLAVOR=${{ inputs.flavor }}" >> "$GITHUB_ENV"
+          VURL="${{ inputs.vendor_image_url || vars.VENDOR_IMAGE_URL }}"
+          if [ -n "$VURL" ]; then
+            echo "VENDOR_IMAGE_URL=$VURL" >> "$GITHUB_ENV"
+          fi
+      - name: Read repository variable for push builds
+        if: github.event_name == 'push' && vars.VENDOR_IMAGE_URL != ''
+        run: echo "VENDOR_IMAGE_URL=${{ vars.VENDOR_IMAGE_URL }}" >> "$GITHUB_ENV"
+
+      - name: Build kernel (mainline Linux 6.18 + A733 patches)
+        run: bash scripts/10-kernel.sh
+
+      - name: Build EDK2 UEFI firmware for the Orange Pi 4 Pro
+        run: bash scripts/20-edk2.sh
+
+      - name: Extract vendor boot blobs + package EDK2 into the boot package
+        run: bash scripts/30-vendor-blobs.sh
+
+      - name: Build Ubuntu 26.04 arm64 rootfs (debootstrap + Mesa PowerVR + Zink)
+        run: bash scripts/40-rootfs.sh
+
+      - name: Assemble opi4pro-clean.img
+        run: bash scripts/50-image.sh
+
+      - name: Upload the flashable SD card image
+        uses: actions/upload-artifact@v4
+        with:
+          name: opi4pro-clean-sdcard
+          if-no-files-found: error
+          compression-level: 0          # already xz-compressed
+          path: |
+            .work/out/opi4pro-clean.img.xz
+            .work/out/SHA256SUMS
+            .work/out/build-report.txt
+            .work/out/kernel.config
+            .work/out/mkpackage.log
+            .work/out/vendor-report.txt
+
+      - name: Clean work dir (keep the runner disk usage sane)
+        if: always()
+        run: rm -rf .work/vendor-dl .work/rootfs .work/src
